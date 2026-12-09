@@ -45,12 +45,16 @@ class City extends DataObject_1.DataObject {
         this._player = capturingPlayer;
         // Before the rules, which may look the city up by its new owner.
         (0, keysChanged_1.default)(this);
+        // Marked by the outermost capture alone: a `Captured` rule that captures the city again leaves it marked.
+        const outermost = !capturing.has(this);
         capturing.add(this);
         try {
             this._ruleRegistry.process(Captured_1.default, this, capturingPlayer, player, cause);
         }
         finally {
-            capturing.delete(this);
+            if (outermost) {
+                capturing.delete(this);
+            }
         }
         this._ruleRegistry.process(Lost_1.default, this, player, capturingPlayer, cause, this._destroyed);
     }
@@ -70,9 +74,11 @@ class City extends DataObject_1.DataObject {
      *  passes is up to it. The loss is its owner's, unless the city is being captured, when the capture tells it.
      */
     destroy(player = null, cause = null) {
+        const already = this._destroyed;
         this._destroyed = true;
         this._ruleRegistry.process(Destroyed_1.default, this, player);
-        if (!capturing.has(this)) {
+        // Lost once: not again for a city already destroyed.
+        if (!already && !capturing.has(this)) {
             this._ruleRegistry.process(Lost_1.default, this, this._player, player, cause, true);
         }
     }

@@ -151,6 +151,61 @@ describe('City', (): void => {
     expect(lost).to.deep.equal([
       [burnt, burntOwner, capturingPlayer, null, true],
     ]);
+
+    // Destroyed again: no further loss.
+    lost.length = 0;
+    burnt.destroy(capturingPlayer);
+
+    expect(lost).to.deep.equal([]);
+  });
+
+  it('should process `Lost` after the `Captured` rules, and keep a city captured again in its capture marked', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      order: string[] = [],
+      lost: [Player, Player | null, boolean][] = [],
+      first = new Player(ruleRegistry),
+      second = new Player(ruleRegistry);
+
+    ruleRegistry.register(
+      // Taken by `first`, a rule hands the city on to `second`, and then, still in `first`'s capture, it is razed.
+      new Captured(
+        new Effect((city: City, capturingPlayer: Player): void => {
+          order.push('captured');
+
+          if (capturingPlayer === first) {
+            city.capture(second);
+            city.destroy();
+          }
+        })
+      ),
+      new Lost(
+        new Effect(
+          (
+            city: City,
+            player: Player,
+            by: Player | null,
+            cause: unknown,
+            destroyed: boolean
+          ): void => {
+            order.push('lost');
+            lost.push([player, by, destroyed]);
+          }
+        )
+      )
+    );
+
+    const city = await setUpCity('city #1', ruleRegistry),
+      originalPlayer = city.player();
+
+    city.capture(first);
+
+    // The inner capture is `first`'s loss, told once it is over; the razing is folded into the outer capture, the
+    //  original owner's loss; the destruction is no one's loss of its own.
+    expect(lost).to.deep.equal([
+      [first, second, false],
+      [originalPlayer, first, true],
+    ]);
+    expect(order).to.deep.equal(['captured', 'captured', 'lost', 'lost']);
   });
 
   it('should still process `Lost` for a later destruction after a capture that threw', async (): Promise<void> => {

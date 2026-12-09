@@ -102,6 +102,9 @@ export class City extends DataObject implements ICity {
     // Before the rules, which may look the city up by its new owner.
     keysChanged(this);
 
+    // Marked by the outermost capture alone: a `Captured` rule that captures the city again leaves it marked.
+    const outermost = !capturing.has(this);
+
     capturing.add(this);
 
     try {
@@ -113,7 +116,9 @@ export class City extends DataObject implements ICity {
         cause
       );
     } finally {
-      capturing.delete(this);
+      if (outermost) {
+        capturing.delete(this);
+      }
     }
 
     this._ruleRegistry.process(
@@ -146,11 +151,14 @@ export class City extends DataObject implements ICity {
    *  passes is up to it. The loss is its owner's, unless the city is being captured, when the capture tells it.
    */
   destroy(player: Player | null = null, cause: unknown = null): void {
+    const already = this._destroyed;
+
     this._destroyed = true;
 
     this._ruleRegistry.process(Destroyed, this, player);
 
-    if (!capturing.has(this)) {
+    // Lost once: not again for a city already destroyed.
+    if (!already && !capturing.has(this)) {
       this._ruleRegistry.process(Lost, this, this._player, player, cause, true);
     }
   }
