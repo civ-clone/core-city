@@ -17,6 +17,7 @@ import Transferred from './Rules/Transferred';
 import Cost from './Rules/Cost';
 import Created from './Rules/Created';
 import Destroyed from './Rules/Destroyed';
+import Lost from './Rules/Lost';
 import Renamed from './Rules/Renamed';
 import Player from '@civ-clone/core-player/Player';
 import Tile from '@civ-clone/core-world/Tile';
@@ -27,9 +28,13 @@ import YieldRule from './Rules/Yield';
 import YieldModifier from './Rules/YieldModifier';
 import keysChanged from '@civ-clone/core-registry/keysChanged';
 
+// The cities whose capture is under way: one destroyed in its capture (a size 1 city) is the old owner's loss, told
+//  once by the capture, not by the destruction. Kept apart from the city, so it never reaches a save.
+const capturing: WeakSet<City> = new WeakSet();
+
 export interface ICity extends IDataObject {
   capture(player: Player, cause?: unknown): void;
-  destroy(player: Player | null): void;
+  destroy(player: Player | null, cause?: unknown): void;
   destroyed(): boolean;
   name(): string;
   originalPlayer(): Player;
@@ -97,7 +102,33 @@ export class City extends DataObject implements ICity {
     // Before the rules, which may look the city up by its new owner.
     keysChanged(this);
 
-    this._ruleRegistry.process(Captured, this, capturingPlayer, player, cause);
+    // Marked by the outermost capture alone: a `Captured` rule that captures the city again leaves it marked.
+    const outermost = !capturing.has(this);
+
+    capturing.add(this);
+
+    try {
+      this._ruleRegistry.process(
+        Captured,
+        this,
+        capturingPlayer,
+        player,
+        cause
+      );
+    } finally {
+      if (outermost) {
+        capturing.delete(this);
+      }
+    }
+
+    this._ruleRegistry.process(
+      Lost,
+      this,
+      player,
+      capturingPlayer,
+      cause,
+      this._destroyed
+    );
   }
 
   /**
@@ -115,10 +146,21 @@ export class City extends DataObject implements ICity {
     this._ruleRegistry.process(Transferred, this, player, previousPlayer);
   }
 
-  destroy(player: Player | null = null): void {
+  /**
+   * `player` is who destroyed the city, if anyone did, and `cause` why, for the `Lost` rules that care: what a ruleset
+   *  passes is up to it. The loss is its owner's, unless the city is being captured, when the capture tells it.
+   */
+  destroy(player: Player | null = null, cause: unknown = null): void {
+    const already = this._destroyed;
+
     this._destroyed = true;
 
     this._ruleRegistry.process(Destroyed, this, player);
+
+    // Lost once: not again for a city already destroyed.
+    if (!already && !capturing.has(this)) {
+      this._ruleRegistry.process(Lost, this, this._player, player, cause, true);
+    }
   }
 
   destroyed(): boolean {

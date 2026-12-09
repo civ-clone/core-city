@@ -11,12 +11,16 @@ const Transferred_1 = require("./Rules/Transferred");
 const Cost_1 = require("./Rules/Cost");
 const Created_1 = require("./Rules/Created");
 const Destroyed_1 = require("./Rules/Destroyed");
+const Lost_1 = require("./Rules/Lost");
 const Renamed_1 = require("./Rules/Renamed");
 const Tileset_1 = require("@civ-clone/core-world/Tileset");
 const Yield_1 = require("@civ-clone/core-yield/Yield");
 const Yield_2 = require("./Rules/Yield");
 const YieldModifier_1 = require("./Rules/YieldModifier");
 const keysChanged_1 = require("@civ-clone/core-registry/keysChanged");
+// The cities whose capture is under way: one destroyed in its capture (a size 1 city) is the old owner's loss, told
+//  once by the capture, not by the destruction. Kept apart from the city, so it never reaches a save.
+const capturing = new WeakSet();
 class City extends DataObject_1.DataObject {
     constructor(player, tile, name, ruleRegistry = RuleRegistry_1.instance, workedTileRegistry = WorkedTileRegistry_1.instance) {
         super();
@@ -41,7 +45,18 @@ class City extends DataObject_1.DataObject {
         this._player = capturingPlayer;
         // Before the rules, which may look the city up by its new owner.
         (0, keysChanged_1.default)(this);
-        this._ruleRegistry.process(Captured_1.default, this, capturingPlayer, player, cause);
+        // Marked by the outermost capture alone: a `Captured` rule that captures the city again leaves it marked.
+        const outermost = !capturing.has(this);
+        capturing.add(this);
+        try {
+            this._ruleRegistry.process(Captured_1.default, this, capturingPlayer, player, cause);
+        }
+        finally {
+            if (outermost) {
+                capturing.delete(this);
+            }
+        }
+        this._ruleRegistry.process(Lost_1.default, this, player, capturingPlayer, cause, this._destroyed);
     }
     /**
      * Gives the city to `player` without capturing it: it keeps everything it has, and only the `Transferred` rules run,
@@ -54,9 +69,18 @@ class City extends DataObject_1.DataObject {
         (0, keysChanged_1.default)(this);
         this._ruleRegistry.process(Transferred_1.default, this, player, previousPlayer);
     }
-    destroy(player = null) {
+    /**
+     * `player` is who destroyed the city, if anyone did, and `cause` why, for the `Lost` rules that care: what a ruleset
+     *  passes is up to it. The loss is its owner's, unless the city is being captured, when the capture tells it.
+     */
+    destroy(player = null, cause = null) {
+        const already = this._destroyed;
         this._destroyed = true;
         this._ruleRegistry.process(Destroyed_1.default, this, player);
+        // Lost once: not again for a city already destroyed.
+        if (!already && !capturing.has(this)) {
+            this._ruleRegistry.process(Lost_1.default, this, this._player, player, cause, true);
+        }
     }
     destroyed() {
         return this._destroyed;

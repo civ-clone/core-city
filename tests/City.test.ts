@@ -4,6 +4,7 @@ import City from '../City';
 import Cost from '../Rules/Cost';
 import Created from '../Rules/Created';
 import Destroyed from '../Rules/Destroyed';
+import Lost from '../Rules/Lost';
 import Renamed from '../Rules/Renamed';
 import Transferred from '../Rules/Transferred';
 import WorkedTile from '../WorkedTile';
@@ -73,6 +74,184 @@ describe('City', (): void => {
     city.destroy(destroyingPlayer);
 
     expect(destroyedSpy).to.called.with(city, destroyingPlayer);
+  });
+
+  it('should process `Lost` once for each loss, as the player who held the city', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      lost: [City, Player, Player | null, unknown, boolean][] = [],
+      capturingPlayer = new Player(ruleRegistry);
+
+    ruleRegistry.register(
+      new Lost(
+        new Effect(
+          (
+            city: City,
+            player: Player,
+            by: Player | null,
+            cause: unknown,
+            destroyed: boolean
+          ): void => {
+            lost.push([city, player, by, cause, destroyed]);
+          }
+        )
+      )
+    );
+
+    // Taken, and still standing: the old owner's loss, after the `Captured` rules.
+    const city = await setUpCity('city #1', ruleRegistry),
+      originalPlayer = city.player(),
+      cause = { reason: 'incite' };
+
+    city.capture(capturingPlayer, cause);
+
+    expect(lost).to.deep.equal([
+      [city, originalPlayer, capturingPlayer, cause, false],
+    ]);
+
+    // Taken, and destroyed in the capture (a size 1 city): the old owner's loss alone, told once, not the capturer's.
+    const razed = await setUpCity('city #2', ruleRegistry),
+      razedOwner = razed.player(),
+      order: string[] = [];
+
+    ruleRegistry.register(
+      new Captured(
+        new Effect((city: City): void => {
+          order.push('captured');
+          city.destroy();
+        })
+      ),
+      new Destroyed(new Effect((): void => void order.push('destroyed'))),
+      new Lost(new Effect((): void => void order.push('lost')))
+    );
+    lost.length = 0;
+
+    razed.capture(capturingPlayer);
+
+    expect(lost).to.deep.equal([
+      [razed, razedOwner, capturingPlayer, null, true],
+    ]);
+    expect(order).to.deep.equal(['captured', 'destroyed', 'lost']);
+
+    // Destroyed outright (starved, say): its owner's loss, by whoever destroyed it, if anyone, and why.
+    const starved = await setUpCity('city #3', ruleRegistry),
+      starvedOwner = starved.player(),
+      famine = { reason: 'famine' };
+
+    lost.length = 0;
+    starved.destroy(null, famine);
+
+    expect(lost).to.deep.equal([[starved, starvedOwner, null, famine, true]]);
+
+    const burnt = await setUpCity('city #4', ruleRegistry),
+      burntOwner = burnt.player();
+
+    lost.length = 0;
+    burnt.destroy(capturingPlayer);
+
+    expect(lost).to.deep.equal([
+      [burnt, burntOwner, capturingPlayer, null, true],
+    ]);
+
+    // Destroyed again: no further loss.
+    lost.length = 0;
+    burnt.destroy(capturingPlayer);
+
+    expect(lost).to.deep.equal([]);
+  });
+
+  it('should process `Lost` after the `Captured` rules, and keep a city captured again in its capture marked', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      order: string[] = [],
+      lost: [Player, Player | null, boolean][] = [],
+      first = new Player(ruleRegistry),
+      second = new Player(ruleRegistry);
+
+    ruleRegistry.register(
+      // Taken by `first`, a rule hands the city on to `second`, and then, still in `first`'s capture, it is razed.
+      new Captured(
+        new Effect((city: City, capturingPlayer: Player): void => {
+          order.push('captured');
+
+          if (capturingPlayer === first) {
+            city.capture(second);
+            city.destroy();
+          }
+        })
+      ),
+      new Lost(
+        new Effect(
+          (
+            city: City,
+            player: Player,
+            by: Player | null,
+            cause: unknown,
+            destroyed: boolean
+          ): void => {
+            order.push('lost');
+            lost.push([player, by, destroyed]);
+          }
+        )
+      )
+    );
+
+    const city = await setUpCity('city #1', ruleRegistry),
+      originalPlayer = city.player();
+
+    city.capture(first);
+
+    // The inner capture is `first`'s loss, told once it is over; the razing is folded into the outer capture, the
+    //  original owner's loss; the destruction is no one's loss of its own.
+    expect(lost).to.deep.equal([
+      [first, second, false],
+      [originalPlayer, first, true],
+    ]);
+    expect(order).to.deep.equal(['captured', 'captured', 'lost', 'lost']);
+  });
+
+  it('should still process `Lost` for a later destruction after a capture that threw', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      lost: boolean[] = [],
+      capturingPlayer = new Player(ruleRegistry);
+
+    ruleRegistry.register(
+      new Captured(
+        new Effect((): void => {
+          throw new Error('a rule that fails');
+        })
+      ),
+      new Lost(
+        new Effect(
+          (
+            city: City,
+            player: Player,
+            by: Player | null,
+            cause: unknown,
+            destroyed: boolean
+          ): void => void lost.push(destroyed)
+        )
+      )
+    );
+
+    const city = await setUpCity('city #1', ruleRegistry);
+
+    expect(() => city.capture(capturingPlayer)).to.throw('a rule that fails');
+
+    city.destroy();
+
+    expect(lost).to.deep.equal([true]);
+  });
+
+  it('should process no `Lost` when transferred', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      lostSpy = spy();
+
+    ruleRegistry.register(new Lost(new Effect(lostSpy)));
+
+    const city = await setUpCity('city #1', ruleRegistry);
+
+    city.transfer(new Player(ruleRegistry));
+
+    expect(lostSpy).not.called;
   });
 
   it('should process only `Transferred` `Rule`s when transferred', async (): Promise<void> => {

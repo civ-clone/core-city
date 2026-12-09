@@ -11,7 +11,7 @@ import Tileset from '@civ-clone/core-world/Tileset';
 import Yield from '@civ-clone/core-yield/Yield';
 export interface ICity extends IDataObject {
   capture(player: Player, cause?: unknown): void;
-  destroy(player: Player | null): void;
+  destroy(player: Player | null, cause?: unknown): void;
   destroyed(): boolean;
   name(): string;
   originalPlayer(): Player;
@@ -49,7 +49,11 @@ export declare class City extends DataObject implements ICity {
    *  never the `Captured` ones. For a city that changes hands peacefully, such as one that joins rebels in a civil war.
    */
   transfer(player: Player): void;
-  destroy(player?: Player | null): void;
+  /**
+   * `player` is who destroyed the city, if anyone did, and `cause` why, for the `Lost` rules that care: what a ruleset
+   *  passes is up to it. The loss is its owner's, unless the city is being captured, when the capture tells it.
+   */
+  destroy(player?: Player | null, cause?: unknown): void;
   destroyed(): boolean;
   name(): string;
   /** Gives the city `name`, and processes the `Renamed` rules with the name it had. The same name again does nothing. */
