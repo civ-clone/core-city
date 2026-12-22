@@ -9,6 +9,9 @@ Utilises `Yield`s in the `Cost`, `Yield`, `YieldModifier` and `ProcessYield` `Ru
 
 ## `Rule`s
 
+ - `CanFoundCity` - Whether a `Player` may found a `City` on a `Tile`. Every rule must allow it.
+ - `CanGainCity` - Whether a `Player` may come to have another's `City` in peace: by an incitement, a revolt or a treaty.
+   Every rule must allow it. Ask it with `lib/canGainCity`.
  - `Captured` - When a `City` is captured by another `Player`, this handles any associated events.
  - `Cost` - A `Yield` modifier, used to process a yield after it's been calculated by `Yield` and `YieldModifier`. Things like, `Temple`s reducing unhappiness, or `CivilDisorder` stopping `Gold`, `Production` and `Research`.
  - `Created` - Triggered automatically on construction, this allows binding to the `CityRegistry` or creating a `Palace` for the capital etc.
