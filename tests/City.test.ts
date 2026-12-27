@@ -10,6 +10,10 @@ import Transferred from '../Rules/Transferred';
 import WorkedTile from '../WorkedTile';
 import { WorkedTileRegistry } from '../WorkedTileRegistry';
 import Effect from '@civ-clone/core-rule/Effect';
+import {
+  DataObject,
+  PlainObject,
+} from '@civ-clone/core-data-object/DataObject';
 import Player from '@civ-clone/core-player/Player';
 import Rule from '@civ-clone/core-rule/Rule';
 import RuleRegistry from '@civ-clone/core-rule/RuleRegistry';
@@ -74,6 +78,38 @@ describe('City', (): void => {
     city.destroy(destroyingPlayer);
 
     expect(destroyedSpy).to.called.with(city, destroyingPlayer);
+  });
+
+  // civ-clone/web-renderer#2324: a notice told as a city is founded names it.
+  it('should be whole when the `Created` rules send it', async (): Promise<void> => {
+    const ruleRegistry = new RuleRegistry(),
+      sent: PlainObject[] = [];
+
+    ruleRegistry.register(
+      new Created(
+        new Effect((city: City): void => {
+          // Everything but the city as a reference: a test's player and world aren't whole themselves.
+          const { objects } = city.toPlainObject((object: DataObject) =>
+            object instanceof DataObject && object !== city
+              ? { '#ref': object.id() }
+              : object
+          );
+
+          sent.push(objects[city.id()]);
+        })
+      )
+    );
+
+    const city = await setUpCity('city #1', ruleRegistry);
+
+    expect(sent).to.have.length(1);
+    expect(sent[0].name).to.equal('city #1');
+    expect(sent[0].originalPlayer).to.deep.equal({
+      '#ref': city.originalPlayer().id(),
+    });
+    expect(Object.keys(sent[0])).to.include.members(
+      city.keys().map((key) => String(key))
+    );
   });
 
   it('should process `Lost` once for each loss, as the player who held the city', async (): Promise<void> => {
