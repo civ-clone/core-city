@@ -32,8 +32,10 @@ class City extends DataObject_1.DataObject {
         this._ruleRegistry = ruleRegistry;
         this._workedTileRegistry = workedTileRegistry;
         [this._tiles] = this._ruleRegistry.process(Tiles_1.default, this);
-        this._ruleRegistry.process(Created_1.default, this);
+        // Before the rules, which may tell a player of the city: what they send of it needs its name
+        //  (civ-clone/web-renderer#2324).
         this.addKey('destroyed', 'name', 'originalPlayer', 'player', 'tile', 'tiles', 'tilesWorked', 'yields');
+        this._ruleRegistry.process(Created_1.default, this);
     }
     /**
      * `cause` says how the city changed hands, for the `Captured` rules that care: what a ruleset passes is up to it (a

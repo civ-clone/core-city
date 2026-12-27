@@ -75,8 +75,8 @@ export class City extends DataObject implements ICity {
 
     [this._tiles] = this._ruleRegistry.process(Tiles, this);
 
-    this._ruleRegistry.process(Created, this);
-
+    // Before the rules, which may tell a player of the city: what they send of it needs its name
+    //  (civ-clone/web-renderer#2324).
     this.addKey(
       'destroyed',
       'name',
@@ -87,6 +87,8 @@ export class City extends DataObject implements ICity {
       'tilesWorked',
       'yields'
     );
+
+    this._ruleRegistry.process(Created, this);
   }
 
   /**
